@@ -64,8 +64,7 @@ namespace MouseClicker
         private int _clickCount;
 
         private HotkeyCombo _toggleHotkey = new HotkeyCombo(0, (uint)Keys.F6);
-        private HotkeyCombo _pickHotkey = new HotkeyCombo(
-            NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, (uint)Keys.P);
+        private HotkeyCombo _pickHotkey = new HotkeyCombo(0, (uint)Keys.F7);
         private bool _toggleRegistered;
         private bool _pickRegistered;
         private CaptureTarget _captureTarget = CaptureTarget.None;
@@ -94,6 +93,7 @@ namespace MouseClicker
             StartPosition = FormStartPosition.CenterScreen;
             MaximizeBox = false;
             KeyPreview = true;
+            AutoScaleMode = AutoScaleMode.None;
             ClientSize = new Size(360, 470);
 
             InitControls();
@@ -149,7 +149,7 @@ namespace MouseClicker
             SetupClearButton(_btnClearToggleHotkey, CaptureTarget.Toggle);
             SetupClearButton(_btnClearPickHotkey, CaptureTarget.Pick);
 
-            _lblHotkeyHint.Text = "点上面的按钮后按下组合键即可修改，按 Esc 取消；也可以点「清除」只留按钮。";
+            _lblHotkeyHint.Text = "点按钮后按组合键设定，Esc 取消；点「清除」只留按钮。";
             _lblHotkeyHint.AutoSize = true;
             _lblHotkeyHint.ForeColor = Color.FromArgb(100, 100, 100);
 
