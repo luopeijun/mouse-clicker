@@ -6,11 +6,69 @@ namespace MouseClicker
 {
     internal sealed class MainForm : Form
     {
-        private const int HotkeyId = 1;
+        private const int ToggleHotkeyId = 1;
+        private const int PickHotkeyId = 2;
+
+        private enum CaptureTarget
+        {
+            None,
+            Toggle,
+            Pick
+        }
+
+        private sealed class HotkeyCombo
+        {
+            public uint Modifiers { get; }
+            public uint Key { get; }
+            public string Display { get; }
+
+            public HotkeyCombo(uint modifiers, uint key)
+            {
+                Modifiers = modifiers;
+                Key = key;
+                Display = Format(modifiers, key);
+            }
+
+            public bool SameAs(HotkeyCombo other)
+            {
+                return other != null && Modifiers == other.Modifiers && Key == other.Key;
+            }
+
+            private static string Format(uint modifiers, uint key)
+            {
+                string result = "";
+
+                if ((modifiers & NativeMethods.MOD_CONTROL) != 0)
+                {
+                    result += "Ctrl + ";
+                }
+                if ((modifiers & NativeMethods.MOD_ALT) != 0)
+                {
+                    result += "Alt + ";
+                }
+                if ((modifiers & NativeMethods.MOD_SHIFT) != 0)
+                {
+                    result += "Shift + ";
+                }
+
+                if (key >= (uint)Keys.D0 && key <= (uint)Keys.D9)
+                {
+                    return result + (char)('0' + (key - (uint)Keys.D0));
+                }
+
+                return result + ((Keys)key);
+            }
+        }
 
         private readonly Timer _timer = new Timer();
         private int _clickCount;
-        private bool _hotkeyRegistered;
+
+        private HotkeyCombo _toggleHotkey = new HotkeyCombo(0, (uint)Keys.F6);
+        private HotkeyCombo _pickHotkey = new HotkeyCombo(
+            NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, (uint)Keys.P);
+        private bool _toggleRegistered;
+        private bool _pickRegistered;
+        private CaptureTarget _captureTarget = CaptureTarget.None;
 
         private readonly NumericUpDown _numInterval = new NumericUpDown();
         private readonly Label _lblRate = new Label();
@@ -20,7 +78,11 @@ namespace MouseClicker
         private readonly NumericUpDown _numY = new NumericUpDown();
         private readonly Button _btnPick = new Button();
         private readonly Button _btnToggle = new Button();
-        private readonly ComboBox _cboHotkey = new ComboBox();
+        private readonly Button _btnToggleHotkey = new Button();
+        private readonly Button _btnClearToggleHotkey = new Button();
+        private readonly Button _btnPickHotkey = new Button();
+        private readonly Button _btnClearPickHotkey = new Button();
+        private readonly Label _lblHotkeyHint = new Label();
         private readonly Label _lblStatus = new Label();
         private readonly Label _lblCount = new Label();
         private readonly CheckBox _chkTopMost = new CheckBox();
@@ -31,7 +93,8 @@ namespace MouseClicker
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
             MaximizeBox = false;
-            ClientSize = new Size(360, 400);
+            KeyPreview = true;
+            ClientSize = new Size(360, 470);
 
             InitControls();
             BuildLayout();
@@ -39,6 +102,10 @@ namespace MouseClicker
             _timer.Tick += Timer_Tick;
             Load += MainForm_Load;
             FormClosing += MainForm_FormClosing;
+            KeyDown += MainForm_KeyDown;
+            Deactivate += MainForm_Deactivate;
+
+            RefreshHotkeyButtons();
         }
 
         private void InitControls()
@@ -70,23 +137,21 @@ namespace MouseClicker
 
             _btnPick.Text = "拾取当前位置";
             _btnPick.AutoSize = true;
-            _btnPick.Click += (_, __) =>
-            {
-                Point p = Cursor.Position;
-                _numX.Value = Math.Min(_numX.Maximum, Math.Max(_numX.Minimum, p.X));
-                _numY.Value = Math.Min(_numY.Maximum, Math.Max(_numY.Minimum, p.Y));
-                _chkFixed.Checked = true;
-            };
+            _btnPick.Click += (_, __) => PickCurrentPosition();
 
             _btnToggle.Text = "开始";
             _btnToggle.Height = 42;
             _btnToggle.Dock = DockStyle.Top;
             _btnToggle.Click += (_, __) => Toggle();
 
-            _cboHotkey.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cboHotkey.Items.AddRange(new object[] { "F6", "F7", "F8", "Ctrl + F9", "Ctrl + Alt + S", "无（只用按钮）" });
-            _cboHotkey.SelectedIndex = 0;
-            _cboHotkey.Width = 160;
+            SetupHotkeyButton(_btnToggleHotkey, CaptureTarget.Toggle);
+            SetupHotkeyButton(_btnPickHotkey, CaptureTarget.Pick);
+            SetupClearButton(_btnClearToggleHotkey, CaptureTarget.Toggle);
+            SetupClearButton(_btnClearPickHotkey, CaptureTarget.Pick);
+
+            _lblHotkeyHint.Text = "点上面的按钮后按下组合键即可修改，按 Esc 取消；也可以点「清除」只留按钮。";
+            _lblHotkeyHint.AutoSize = true;
+            _lblHotkeyHint.ForeColor = Color.FromArgb(100, 100, 100);
 
             _lblStatus.Text = "已停止";
             _lblStatus.AutoSize = true;
@@ -100,13 +165,49 @@ namespace MouseClicker
             UpdateRate();
         }
 
+        private void SetupHotkeyButton(Button button, CaptureTarget target)
+        {
+            button.AutoSize = true;
+            button.MinimumSize = new Size(165, 23);
+            button.Click += (_, __) =>
+            {
+                _captureTarget = target;
+                RefreshHotkeyButtons();
+            };
+        }
+
+        private void SetupClearButton(Button button, CaptureTarget target)
+        {
+            button.Text = "清除";
+            button.AutoSize = true;
+            button.Click += (_, __) =>
+            {
+                if (_captureTarget == target)
+                {
+                    _captureTarget = CaptureTarget.None;
+                }
+
+                if (target == CaptureTarget.Toggle)
+                {
+                    _toggleHotkey = null;
+                }
+                else
+                {
+                    _pickHotkey = null;
+                }
+
+                RefreshHotkeyButtons();
+                RegisterHotkeys();
+            };
+        }
+
         private void BuildLayout()
         {
             var root = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 2,
-                RowCount = 11,
+                RowCount = 13,
                 Padding = new Padding(14, 10, 14, 10)
             };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
@@ -143,7 +244,13 @@ namespace MouseClicker
             root.SetColumnSpan(_btnToggle, 2);
             root.Controls.Add(_btnToggle, 0, r++);
 
-            AddRow(root, LabelOf("快捷键"), _cboHotkey, r++);
+            AddRow(root, LabelOf("开始 / 停止"), HotkeyPanel(_btnToggleHotkey, _btnClearToggleHotkey), r++);
+            AddRow(root, LabelOf("拾取位置"), HotkeyPanel(_btnPickHotkey, _btnClearPickHotkey), r++);
+
+            _lblHotkeyHint.Margin = new Padding(2, 2, 2, 8);
+            root.SetColumnSpan(_lblHotkeyHint, 2);
+            root.Controls.Add(_lblHotkeyHint, 0, r++);
+
             AddRow(root, LabelOf("状态"), _lblStatus, r++);
             AddRow(root, LabelOf("已点击"), _lblCount, r++);
             AddRow(root, LabelOf("窗口置顶"), _chkTopMost, r++);
@@ -152,6 +259,24 @@ namespace MouseClicker
         private static Label LabelOf(string text)
         {
             return new Label { Text = text, AutoSize = true };
+        }
+
+        private static FlowLayoutPanel HotkeyPanel(params Button[] buttons)
+        {
+            var panel = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.LeftToRight,
+                AutoSize = true,
+                WrapContents = false
+            };
+
+            foreach (Button button in buttons)
+            {
+                button.Margin = new Padding(0, 0, 5, 0);
+                panel.Controls.Add(button);
+            }
+
+            return panel;
         }
 
         private static void AddRow(TableLayoutPanel root, Control label, Control control, int row)
@@ -169,85 +294,169 @@ namespace MouseClicker
             _timer.Interval = (int)_numInterval.Value;
         }
 
+        private void RefreshHotkeyButtons()
+        {
+            _btnToggleHotkey.Text = _captureTarget == CaptureTarget.Toggle
+                ? "请按组合键…（Esc 取消）"
+                : HotkeyText(_toggleHotkey);
+
+            _btnPickHotkey.Text = _captureTarget == CaptureTarget.Pick
+                ? "请按组合键…（Esc 取消）"
+                : HotkeyText(_pickHotkey);
+        }
+
+        private static string HotkeyText(HotkeyCombo combo)
+        {
+            return combo == null ? "未设置（点击设定）" : combo.Display + "（点击修改）";
+        }
+
         private void MainForm_Load(object sender, EventArgs e)
         {
-            _cboHotkey.SelectedIndexChanged += CboHotkey_SelectedIndexChanged;
-            RegisterHotkey();
+            RegisterHotkeys();
         }
 
-        private void CboHotkey_SelectedIndexChanged(object sender, EventArgs e)
+        private void MainForm_KeyDown(object sender, KeyEventArgs e)
         {
-            RegisterHotkey();
-        }
-
-        private void RegisterHotkey()
-        {
-            if (_hotkeyRegistered)
+            if (_captureTarget == CaptureTarget.None)
             {
-                NativeMethods.UnregisterHotKey(Handle, HotkeyId);
-                _hotkeyRegistered = false;
+                return;
             }
 
-            uint modifiers;
-            uint key;
+            e.SuppressKeyPress = true;
+            e.Handled = true;
 
-            switch (_cboHotkey.SelectedIndex)
+            if (e.KeyCode == Keys.Escape)
             {
-                case 0:
-                    modifiers = 0;
-                    key = (uint)Keys.F6;
-                    break;
-                case 1:
-                    modifiers = 0;
-                    key = (uint)Keys.F7;
-                    break;
-                case 2:
-                    modifiers = 0;
-                    key = (uint)Keys.F8;
-                    break;
-                case 3:
-                    modifiers = NativeMethods.MOD_CONTROL;
-                    key = (uint)Keys.F9;
-                    break;
-                case 4:
-                    modifiers = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
-                    key = (uint)Keys.S;
-                    break;
-                default:
-                    return;
+                _captureTarget = CaptureTarget.None;
+                RefreshHotkeyButtons();
+                return;
             }
 
-            if (NativeMethods.RegisterHotKey(Handle, HotkeyId, modifiers, key))
+            if (IsModifierKey(e.KeyCode))
             {
-                _hotkeyRegistered = true;
-                if (!_timer.Enabled)
+                return;
+            }
+
+            uint modifiers = 0;
+            if ((e.Modifiers & Keys.Control) != 0)
+            {
+                modifiers |= NativeMethods.MOD_CONTROL;
+            }
+            if ((e.Modifiers & Keys.Alt) != 0)
+            {
+                modifiers |= NativeMethods.MOD_ALT;
+            }
+            if ((e.Modifiers & Keys.Shift) != 0)
+            {
+                modifiers |= NativeMethods.MOD_SHIFT;
+            }
+
+            var combo = new HotkeyCombo(modifiers, (uint)e.KeyCode);
+
+            if (_captureTarget == CaptureTarget.Toggle)
+            {
+                if (combo.SameAs(_pickHotkey))
                 {
-                    _lblStatus.Text = "已停止";
+                    _pickHotkey = null;
                 }
+                _toggleHotkey = combo;
             }
             else
             {
-                _lblStatus.Text = "快捷键被占用，请用按钮";
+                if (combo.SameAs(_toggleHotkey))
+                {
+                    _toggleHotkey = null;
+                }
+                _pickHotkey = combo;
+            }
+
+            _captureTarget = CaptureTarget.None;
+            RefreshHotkeyButtons();
+            RegisterHotkeys();
+        }
+
+        private static bool IsModifierKey(Keys key)
+        {
+            return key == Keys.ControlKey || key == Keys.LControlKey || key == Keys.RControlKey
+                || key == Keys.Menu || key == Keys.LMenu || key == Keys.RMenu
+                || key == Keys.ShiftKey || key == Keys.LShiftKey || key == Keys.RShiftKey;
+        }
+
+        private void MainForm_Deactivate(object sender, EventArgs e)
+        {
+            if (_captureTarget != CaptureTarget.None)
+            {
+                _captureTarget = CaptureTarget.None;
+                RefreshHotkeyButtons();
+            }
+        }
+
+        private void RegisterHotkeys()
+        {
+            UnregisterHotkeys();
+
+            bool failed = false;
+
+            if (_toggleHotkey != null)
+            {
+                _toggleRegistered = NativeMethods.RegisterHotKey(
+                    Handle, ToggleHotkeyId, _toggleHotkey.Modifiers, _toggleHotkey.Key);
+                failed |= !_toggleRegistered;
+            }
+
+            if (_pickHotkey != null)
+            {
+                _pickRegistered = NativeMethods.RegisterHotKey(
+                    Handle, PickHotkeyId, _pickHotkey.Modifiers, _pickHotkey.Key);
+                failed |= !_pickRegistered;
+            }
+
+            if (failed)
+            {
+                _lblStatus.Text = "快捷键被占用，请点按钮重设";
+            }
+            else if (!_timer.Enabled)
+            {
+                _lblStatus.Text = "已停止";
+            }
+        }
+
+        private void UnregisterHotkeys()
+        {
+            if (_toggleRegistered)
+            {
+                NativeMethods.UnregisterHotKey(Handle, ToggleHotkeyId);
+                _toggleRegistered = false;
+            }
+            if (_pickRegistered)
+            {
+                NativeMethods.UnregisterHotKey(Handle, PickHotkeyId);
+                _pickRegistered = false;
             }
         }
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
             Stop();
-
-            if (_hotkeyRegistered)
-            {
-                NativeMethods.UnregisterHotKey(Handle, HotkeyId);
-                _hotkeyRegistered = false;
-            }
+            UnregisterHotkeys();
         }
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == HotkeyId)
+            if (m.Msg == NativeMethods.WM_HOTKEY)
             {
-                Toggle();
-                return;
+                int id = m.WParam.ToInt32();
+
+                if (id == ToggleHotkeyId)
+                {
+                    Toggle();
+                    return;
+                }
+                if (id == PickHotkeyId)
+                {
+                    PickCurrentPosition();
+                    return;
+                }
             }
 
             base.WndProc(ref m);
@@ -287,6 +496,19 @@ namespace MouseClicker
             _btnToggle.BackColor = SystemColors.Control;
             _btnToggle.ForeColor = SystemColors.ControlText;
             _lblStatus.Text = "已停止";
+        }
+
+        private void PickCurrentPosition()
+        {
+            Point p = Cursor.Position;
+            _numX.Value = Math.Min(_numX.Maximum, Math.Max(_numX.Minimum, p.X));
+            _numY.Value = Math.Min(_numY.Maximum, Math.Max(_numY.Minimum, p.Y));
+            _chkFixed.Checked = true;
+
+            if (!_timer.Enabled)
+            {
+                _lblStatus.Text = "已拾取当前位置";
+            }
         }
 
         private void Timer_Tick(object sender, EventArgs e)
