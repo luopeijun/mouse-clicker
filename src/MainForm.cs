@@ -69,6 +69,7 @@ namespace MouseClicker
         private HotkeyCombo _keyCombo;
         private bool _toggleRegistered;
         private bool _pickRegistered;
+        private bool _hotkeyFailed;
         private CaptureTarget _captureTarget = CaptureTarget.None;
 
         private readonly NumericUpDown _numInterval = new NumericUpDown();
@@ -128,6 +129,7 @@ namespace MouseClicker
             _cboButton.Items.AddRange(new object[] { "鼠标左键", "鼠标右键", "鼠标中键", "不点击鼠标" });
             _cboButton.SelectedIndex = 0;
             _cboButton.Width = 130;
+            _cboButton.SelectedIndexChanged += (_, __) => RefreshStatus();
 
             _chkFixed.Text = "勾选后每次先移动到下面的坐标";
             _chkFixed.AutoSize = true;
@@ -446,14 +448,40 @@ namespace MouseClicker
                 failed |= !_pickRegistered;
             }
 
-            if (failed)
+            _hotkeyFailed = failed;
+            RefreshStatus();
+        }
+
+        private void RefreshStatus()
+        {
+            if (_hotkeyFailed)
             {
                 _lblStatus.Text = "快捷键被占用，请点按钮重设";
             }
-            else if (!_timer.Enabled)
+            else if (_timer.Enabled)
+            {
+                _lblStatus.Text = "运行中（" + CurrentModeText() + "）";
+            }
+            else
             {
                 _lblStatus.Text = "已停止";
             }
+        }
+
+        private string CurrentModeText()
+        {
+            bool mouse = _cboButton.SelectedIndex != 3;
+            bool keyboard = _keyCombo != null;
+
+            if (mouse && keyboard)
+            {
+                return "鼠标 + 键盘";
+            }
+            if (keyboard)
+            {
+                return "键盘连按";
+            }
+            return "鼠标连点";
         }
 
         private void UnregisterHotkeys()
@@ -527,7 +555,7 @@ namespace MouseClicker
             _btnToggle.Text = "停止";
             _btnToggle.BackColor = Color.FromArgb(205, 70, 70);
             _btnToggle.ForeColor = Color.White;
-            _lblStatus.Text = "运行中";
+            RefreshStatus();
         }
 
         private void Stop()
@@ -536,7 +564,7 @@ namespace MouseClicker
             _btnToggle.Text = "开始";
             _btnToggle.BackColor = SystemColors.Control;
             _btnToggle.ForeColor = SystemColors.ControlText;
-            _lblStatus.Text = "已停止";
+            RefreshStatus();
         }
 
         private void PickCurrentPosition()
