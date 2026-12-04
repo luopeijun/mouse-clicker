@@ -13,7 +13,8 @@ namespace MouseClicker
         {
             None,
             Toggle,
-            Pick
+            Pick,
+            Key
         }
 
         private sealed class HotkeyCombo
@@ -65,6 +66,7 @@ namespace MouseClicker
 
         private HotkeyCombo _toggleHotkey = new HotkeyCombo(0, (uint)Keys.F6);
         private HotkeyCombo _pickHotkey = new HotkeyCombo(0, (uint)Keys.F7);
+        private HotkeyCombo _keyCombo;
         private bool _toggleRegistered;
         private bool _pickRegistered;
         private CaptureTarget _captureTarget = CaptureTarget.None;
@@ -81,6 +83,8 @@ namespace MouseClicker
         private readonly Button _btnClearToggleHotkey = new Button();
         private readonly Button _btnPickHotkey = new Button();
         private readonly Button _btnClearPickHotkey = new Button();
+        private readonly Button _btnKey = new Button();
+        private readonly Button _btnClearKey = new Button();
         private readonly Label _lblHotkeyHint = new Label();
         private readonly Label _lblStatus = new Label();
         private readonly Label _lblCount = new Label();
@@ -94,7 +98,7 @@ namespace MouseClicker
             MaximizeBox = false;
             KeyPreview = true;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(360, 470);
+            ClientSize = new Size(360, 500);
 
             InitControls();
             BuildLayout();
@@ -121,7 +125,7 @@ namespace MouseClicker
             _lblRate.ForeColor = Color.FromArgb(100, 100, 100);
 
             _cboButton.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cboButton.Items.AddRange(new object[] { "鼠标左键", "鼠标右键", "鼠标中键" });
+            _cboButton.Items.AddRange(new object[] { "鼠标左键", "鼠标右键", "鼠标中键", "不点击鼠标" });
             _cboButton.SelectedIndex = 0;
             _cboButton.Width = 130;
 
@@ -146,8 +150,10 @@ namespace MouseClicker
 
             SetupHotkeyButton(_btnToggleHotkey, CaptureTarget.Toggle);
             SetupHotkeyButton(_btnPickHotkey, CaptureTarget.Pick);
+            SetupHotkeyButton(_btnKey, CaptureTarget.Key);
             SetupClearButton(_btnClearToggleHotkey, CaptureTarget.Toggle);
             SetupClearButton(_btnClearPickHotkey, CaptureTarget.Pick);
+            SetupClearButton(_btnClearKey, CaptureTarget.Key);
 
             _lblHotkeyHint.Text = "点按钮后按组合键设定，Esc 取消；点「清除」只留按钮。";
             _lblHotkeyHint.AutoSize = true;
@@ -191,9 +197,13 @@ namespace MouseClicker
                 {
                     _toggleHotkey = null;
                 }
-                else
+                else if (target == CaptureTarget.Pick)
                 {
                     _pickHotkey = null;
+                }
+                else
+                {
+                    _keyCombo = null;
                 }
 
                 RefreshHotkeyButtons();
@@ -207,7 +217,7 @@ namespace MouseClicker
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 2,
-                RowCount = 13,
+                RowCount = 14,
                 Padding = new Padding(14, 10, 14, 10)
             };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
@@ -223,6 +233,7 @@ namespace MouseClicker
             AddRow(root, LabelOf("点击间隔（毫秒）"), _numInterval, r++);
             AddRow(root, new Label(), _lblRate, r++);
             AddRow(root, LabelOf("鼠标按键"), _cboButton, r++);
+            AddRow(root, LabelOf("键盘按键"), HotkeyPanel(_btnKey, _btnClearKey), r++);
             AddRow(root, LabelOf("点击位置"), _chkFixed, r++);
 
             var coords = new FlowLayoutPanel
@@ -252,7 +263,7 @@ namespace MouseClicker
             root.Controls.Add(_lblHotkeyHint, 0, r++);
 
             AddRow(root, LabelOf("状态"), _lblStatus, r++);
-            AddRow(root, LabelOf("已点击"), _lblCount, r++);
+            AddRow(root, LabelOf("已执行"), _lblCount, r++);
             AddRow(root, LabelOf("窗口置顶"), _chkTopMost, r++);
         }
 
@@ -303,6 +314,10 @@ namespace MouseClicker
             _btnPickHotkey.Text = _captureTarget == CaptureTarget.Pick
                 ? "请按组合键…（Esc 取消）"
                 : HotkeyText(_pickHotkey);
+
+            _btnKey.Text = _captureTarget == CaptureTarget.Key
+                ? "请按组合键…（Esc 取消）"
+                : HotkeyText(_keyCombo);
         }
 
         private static string HotkeyText(HotkeyCombo combo)
@@ -359,7 +374,23 @@ namespace MouseClicker
                 {
                     _pickHotkey = null;
                 }
+                if (combo.SameAs(_keyCombo))
+                {
+                    _keyCombo = null;
+                }
                 _toggleHotkey = combo;
+            }
+            else if (_captureTarget == CaptureTarget.Pick)
+            {
+                if (combo.SameAs(_toggleHotkey))
+                {
+                    _toggleHotkey = null;
+                }
+                if (combo.SameAs(_keyCombo))
+                {
+                    _keyCombo = null;
+                }
+                _pickHotkey = combo;
             }
             else
             {
@@ -367,7 +398,11 @@ namespace MouseClicker
                 {
                     _toggleHotkey = null;
                 }
-                _pickHotkey = combo;
+                if (combo.SameAs(_pickHotkey))
+                {
+                    _pickHotkey = null;
+                }
+                _keyCombo = combo;
             }
 
             _captureTarget = CaptureTarget.None;
@@ -481,6 +516,12 @@ namespace MouseClicker
                 return;
             }
 
+            if (_cboButton.SelectedIndex == 3 && _keyCombo == null)
+            {
+                _lblStatus.Text = "请设置鼠标按键或键盘按键";
+                return;
+            }
+
             _timer.Interval = (int)_numInterval.Value;
             _timer.Start();
             _btnToggle.Text = "停止";
@@ -513,12 +554,21 @@ namespace MouseClicker
 
         private void Timer_Tick(object sender, EventArgs e)
         {
-            if (_chkFixed.Checked)
+            if (_cboButton.SelectedIndex != 3)
             {
-                NativeMethods.SetCursorPos((int)_numX.Value, (int)_numY.Value);
+                if (_chkFixed.Checked)
+                {
+                    NativeMethods.SetCursorPos((int)_numX.Value, (int)_numY.Value);
+                }
+
+                NativeMethods.Click(_cboButton.SelectedIndex);
             }
 
-            NativeMethods.Click(_cboButton.SelectedIndex);
+            if (_keyCombo != null)
+            {
+                NativeMethods.PressKey(_keyCombo.Modifiers, _keyCombo.Key);
+            }
+
             _clickCount++;
             _lblCount.Text = _clickCount.ToString();
         }
