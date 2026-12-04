@@ -98,7 +98,7 @@ namespace MouseClicker
             MaximizeBox = false;
             KeyPreview = true;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(360, 500);
+            ClientSize = new Size(400, 500);
 
             InitControls();
             BuildLayout();
@@ -174,7 +174,7 @@ namespace MouseClicker
         private void SetupHotkeyButton(Button button, CaptureTarget target)
         {
             button.AutoSize = true;
-            button.MinimumSize = new Size(165, 23);
+            button.MinimumSize = new Size(140, 23);
             button.Click += (_, __) =>
             {
                 _captureTarget = target;
@@ -220,7 +220,7 @@ namespace MouseClicker
                 RowCount = 14,
                 Padding = new Padding(14, 10, 14, 10)
             };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             for (int i = 0; i < root.RowCount; i++)
             {
